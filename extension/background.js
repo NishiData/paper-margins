@@ -63,7 +63,9 @@ async function handle(m,sender) {
   const attachments=m.type==='ADD_NOTE_IMAGES'?validateNoteImages([...(current.attachments||[]),...validateNoteImages(m.images)]):validateNoteImages((current.attachments||[]).filter(image=>image.id!==m.imageId));
   await chrome.storage.local.set({[key]:{...current,attachments,updatedAt:Date.now()}});return {ok:true};});
  if(m.type==='ADD_MANUAL_TURN'&&internal) return serial(async()=>{
-  const key=noteKey(m.note.id),current=(await chrome.storage.local.get(key))[key]||validateNote(m.note);
+  const key=noteKey(m.note.id),stored=(await chrome.storage.local.get(key))[key];
+  if(m.requireExisting&&!stored)throw Error('対象の注釈が削除されています。');
+  const current=stored||validateNote(m.note);
   const updated=validateNote(mergeTurn(current,m.turn));if(!current.turns.length)updated.title=m.turn.question.slice(0,90);
   await chrome.storage.local.set({[key]:updated});return {ok:true};});
  if(m.type==='DELETE_NOTE'&&internal) return serial(async()=>{await chrome.storage.local.remove(noteKey(m.id));return {ok:true};});
@@ -74,7 +76,11 @@ async function handle(m,sender) {
    await chrome.storage.local.set({[key]:merged});}return {ok:true};});
  if(m.type==='BIND_CHAT'&&internal) {
   if(!validAnchor(m.note?.anchor)) throw Error('PDFの対象箇所を選択してください。');
-  const note=validateNote(m.note);const pdfAttachment=m.attachPDF===true?await originalPDFInfo(note.anchor.docId):null;await serial(()=>chrome.storage.local.set({[noteKey(note.id)]:note}));
+  const note=validateNote(m.note);const pdfAttachment=m.attachPDF===true?await originalPDFInfo(note.anchor.docId):null;await serial(async()=>{
+   const key=noteKey(note.id),stored=(await chrome.storage.local.get(key))[key];
+   if(m.requireExisting&&!stored)throw Error('対象の注釈が削除されています。');
+   if(!stored)await chrome.storage.local.set({[key]:note});
+  });
   const b=m.bounds; if(b) await chrome.windows.update(sender.tab.windowId,{state:'normal',left:b.left,top:b.top,width:b.readerWidth,height:b.height});
   const win=await chrome.windows.create({url:'https://chatgpt.com/',type:'normal',...(b?{left:b.left+b.readerWidth,top:b.top,width:b.chatWidth,height:b.height}:{width:650,height:900})});
   const tabId=win.tabs[0].id;

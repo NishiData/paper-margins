@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Paper Margins — 論文と会話の注釈",
-  "version": "1.5.3",
-  "description": "PDFの選択箇所に、ChatGPTの質問と回答を保存。API不要・ローカル保存。",
+  "version": "1.6.0",
+  "description": "PDFの選択箇所に質問と回答を保存。ChatGPT別窓と、無料クレジット枠を設定して使うPDF内APIに対応。",
   "minimum_chrome_version": "142",
   "icons": {
     "16": "icons/16.png",
@@ -50,5 +50,8 @@
       },
       "description": "ChatGPTのPaper Marginsパネルを表示・非表示"
     }
-  }
+  },
+  "optional_host_permissions": [
+    "http://127.0.0.1/*"
+  ]
 }

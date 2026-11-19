@@ -79,7 +79,7 @@ ChatGPTの数式は、画面にLaTeX情報が含まれる場合はLaTeXとして
 
 ## 権限・費用
 
-- この拡張機能自身のAPI課金、サーバー利用料はありません。独自サーバーや外部APIにPDF・会話を送信しません。
+- ChatGPT別窓モードはAPIキー不要です。PDF内で回答を受け取る場合は[APIモードの設定](API.md)を参照してください。
 - ChatGPTで送信した内容は、通常どおりChatGPTのサービスで処理されます。
 - `storage` / `unlimitedStorage`：PDF・会話・注釈を端末内に保存するため。
 - `clipboardWrite`：用意した質問をコピーするため。

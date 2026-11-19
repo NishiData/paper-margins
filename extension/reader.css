@@ -82,3 +82,8 @@ body.shelf-hidden{--shelf-width:0px}body.shelf-hidden .shelf{display:none}
 }
 
 .note-images figure{margin:10px 0;padding:7px;border:1px solid var(--line);border-radius:6px}.note-images img{display:block;width:100%;max-height:280px;object-fit:contain;background:white}.note-images figcaption{display:flex;align-items:center;gap:6px;justify-content:space-between;margin-top:5px}.note-images a{font-size:10px;color:var(--green);overflow-wrap:anywhere;min-width:0}.note-images button{font-size:10px;padding:3px 6px}.note-images figcaption button{flex-shrink:0}
+
+#ask-route { width:100%; padding:6px 8px; color:var(--ink); background:white; border:1px solid var(--line); border-radius:6px; font:inherit; }
+#api-help { overflow-wrap:anywhere; }
+#api-help[hidden] { display:none; }
+.note-footer { flex-wrap:wrap; }

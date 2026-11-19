@@ -1,6 +1,7 @@
+import {askInReader, questionPrompt} from './reader-api.mjs';
 import {renderExportMath} from './export-math.mjs';
 import {readNoteImages} from './note-images.mjs';
-import {noteKey,validateNote,mergeTurn,makePrompt} from './core.mjs';
+import {noteKey,validateNote,mergeTurn} from './core.mjs';
 import {StandardPDFReader} from './standard-pdf-reader.mjs';
 import {PDFEdits} from './pdf-edits.mjs';
 import {exportAnnotatedPDF,loadExportFonts} from './pdf-export.mjs';
@@ -55,7 +56,7 @@ async function loadPaper(d){
 async function importPDF(f,{newTab=!!doc}={}){if(!f)return;const bytes=await f.arrayBuffer();if(new TextDecoder().decode(bytes.slice(0,1024)).indexOf('%PDF-')<0)throw Error('PDFファイルを選んでください。');const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');let d=await store('get',id);if(!d){d={id,name:f.name,blob:new Blob([bytes],{type:'application/pdf'}),updatedAt:Date.now()};await store('put',d);}if(newTab){await openPaperTab(d);await refreshShelf();status('PDFを新しいタブで開きました。');}else await openPaper(d);}
 async function renderPage(){if(!pdf)return;await reader.layout(zoom);$('zoom-value').textContent=Math.round(zoom*100)+'%';}
 function drawMarks(){reader.setNotes(notes,selected,selectNote);}
-function showSelection(a){anchor=a;reader.pinnedPage=a.page;selected=null;$('selection-panel').hidden=false;$('selection-page').textContent=`P. ${a.page} / ${a.kind==='area'?'数式・図の範囲':'選択した文章'}`;$('selection-excerpt').textContent=a.kind==='area'?'画像を作成しています…':a.excerpt||'選択した本文';const preview=$('selection-preview');preview.hidden=true;preview.removeAttribute('src');if(a.kind==='area')selectionImage(a).then(image=>{if(anchor!==a||doc?.id!==a.docId)return;preview.src=image.dataUrl;preview.hidden=false;$('selection-excerpt').textContent='数式・図は文字に変換せず、画像のまま保存・添付します。';}).catch(e=>{if(anchor===a){$('selection-excerpt').textContent='画像を作成できませんでした。範囲を選び直してください。';status(e.message);}});$('crop-download').hidden=a.kind!=='area';setNotesOpen(true);drawMarks();renderNotes();}
+function showSelection(a, existingImage=null){anchor=a;reader.pinnedPage=a.page;selected=null;$('selection-panel').hidden=false;$('selection-page').textContent=`P. ${a.page} / ${a.kind==='area'?'数式・図の範囲':'選択した文章'}`;$('selection-excerpt').textContent=a.kind==='area'?'画像を作成しています…':a.excerpt||'選択した本文';const preview=$('selection-preview');preview.hidden=true;preview.removeAttribute('src');if(a.kind==='area')(existingImage?Promise.resolve(existingImage):selectionImage(a)).then(image=>{if(anchor!==a||doc?.id!==a.docId)return;preview.src=image.dataUrl;preview.hidden=false;$('selection-excerpt').textContent='数式・図は文字に変換せず、画像のまま保存・添付します。';}).catch(e=>{if(anchor===a){$('selection-excerpt').textContent='画像を作成できませんでした。範囲を選び直してください。';status(e.message);}});$('crop-download').hidden=a.kind!=='area';setNotesOpen(true);drawMarks();renderNotes();}
 function setMode(m){mode=m;document.body.dataset.mode=m;reader.setMode(m);for(const [id,value] of [['text-mode','text'],['area-mode','area'],['ink-mode','ink'],['erase-mode','erase']]){$(id).classList.toggle('active',m===value);$(id).setAttribute('aria-pressed',String(m===value));}$('reading-hint').textContent=m==='text'?'文章を選択して質問できます。検索・目次はPDFビューア内にあります。':m==='area'?'数式や図をドラッグして囲んでください。':m==='erase'?'消したい手書きの線をクリックしてください。線全体を削除し、自動保存します。':'PDFに直接書き込めます。色・太さはビューアのペン設定で変更できます。';}
 async function refreshNotes(){const all=await chrome.storage.local.get(null);notes=Object.entries(all).filter(([k,n])=>k.startsWith('pm:note:')&&n.anchor.docId===doc?.id).map(([,n])=>n).sort((a,b)=>b.updatedAt-a.updatedAt);renderNotes();drawMarks();}
 function safeURL(u){try{const x=new URL(u);return x.protocol==='https:'&&['chatgpt.com','chat.openai.com'].includes(x.hostname)?x.href:null;}catch{return null;}}
@@ -76,7 +77,13 @@ function renderNotes(){const q=$('search').value.trim().toLowerCase();$('note-co
  for(const n of list){const card=document.createElement('article');card.className='note-card'+(selected===n.id?' selected':'');card.id='card-'+n.id;const top=document.createElement('div');top.className='note-heading';const b=document.createElement('button');b.textContent=n.title;b.onclick=guarded(()=>selectNote(n));top.append(b);const meta=document.createElement('div');meta.className='note-meta';meta.textContent=`P. ${n.anchor.page} · ${n.turns.length}件の会話`;card.append(top,meta);card.append(noteImages(n));
  const tags=document.createElement('input');tags.className='tags';tags.placeholder='タグ：群論, 導出, 要復習';tags.setAttribute('aria-label','注釈のタグ');tags.value=n.tags.join(', ');tags.onchange=guarded(async()=>{await send({type:'EDIT_NOTE',id:n.id,tags:tags.value.split(/[,、]/).map(s=>s.trim()).filter(Boolean).slice(0,30)});});card.append(tags);
  if(n.selectionImage){const img=document.createElement('img');img.className='selection-image';img.src=n.selectionImage.dataUrl;img.alt='質問した数式・図の選択画像';card.append(img);}if(n.anchor.excerpt&&!(n.anchor.kind==='area'&&n.selectionImage)){const quote=document.createElement('blockquote');quote.textContent=n.anchor.excerpt;card.append(quote);}for(const t of n.turns){const details=document.createElement('details');details.className='turn';details.open=selected===n.id;const summary=document.createElement('summary');summary.textContent=t.question;const answer=document.createElement('div');answer.className='answer';answer.textContent=t.answer;details.append(summary,answer);const url=safeURL(t.url);if(url){const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent='ChatGPTの元の会話 ↗';details.append(link);}card.append(details);if(window.renderMathInElement)renderMathInElement(answer,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}],throwOnError:false,trust:false});}
- const foot=document.createElement('div');foot.className='note-footer';const add=document.createElement('button');add.textContent='＋ 会話を貼り付け';add.onclick=()=>{anchor=n.anchor;selected=n.id;openManual();};const del=document.createElement('button');del.textContent='削除';del.onclick=guarded(async()=>{if(confirm('この注釈と会話を削除しますか？'))await send({type:'DELETE_NOTE',id:n.id});});foot.append(add,del);card.append(foot);$('note-list').append(card);}}
+ const foot=document.createElement('div');foot.className='note-footer';const add=document.createElement('button');add.textContent='＋ 会話を貼り付け';add.onclick=()=>{anchor=n.anchor;selected=n.id;openManual();};const del=document.createElement('button');del.textContent='削除';del.onclick=guarded(async()=>{if(confirm('この注釈と会話を削除しますか？'))await send({type:'DELETE_NOTE',id:n.id});});const follow=document.createElement('button');follow.textContent='この箇所に追質問';
+ follow.onclick=guarded(async()=>{
+  await selectNote(n);
+  showSelection(n.anchor,n.selectionImage);selected=n.id;
+  $('question').value='';$('question').focus();renderNotes();
+ });
+ foot.append(follow,add,del);card.append(foot);$('note-list').append(card);}}
 async function selectNote(n,{navigate=true}={}){selected=n.id;anchor=n.anchor;reader.pinnedPage=n.anchor.page;$('selection-panel').hidden=true;setNotesOpen(true);if(navigate)await reader.jumpToAnchor(n.anchor);drawMarks();renderNotes();$('card-'+n.id)?.scrollIntoView({block:'nearest'});}
 async function showConnectedNote(docId,noteId){
  await openQueue;
@@ -90,9 +97,55 @@ async function showConnectedNote(docId,noteId){
  return {ok:true};
 }
 function newNote(){return {id:crypto.randomUUID(),anchor,docTitle:doc.name,title:$('question').value.trim().slice(0,90)||anchor.excerpt?.slice(0,70)||`P. ${anchor.page}の注釈`,tags:[],turns:[],createdAt:Date.now(),updatedAt:Date.now()};}
-bind('ask',async()=>{if(!anchor)throw Error('PDFの対象箇所を選んでください。');const question=$('question').value.trim();if(!question){$('question').focus();throw Error('質問を入力してください。');}
- const note=newNote(),attachPDF=$('attach-pdf').checked;if(note.anchor.kind==='area'){status('選択画像を作成しています…');note.selectionImage=await selectionImage(note.anchor);}if(doc?.id!==note.anchor.docId)throw Error('PDFが切り替わりました。対象箇所を選び直してください。');const width=screen.availWidth,left=screen.availLeft||0,top=screen.availTop||0,height=screen.availHeight;const rw=Math.round(width*.55);const bounds=width>=1100?{left,top,height,readerWidth:rw,chatWidth:width-rw}:null;
- const res=await chrome.runtime.sendMessage({type:'BIND_CHAT',note,prompt:makePrompt(note.docTitle,note.anchor,question)+(attachPDF?'\n\n元のPDF本体も添付します。前後の定義・議論は添付PDFを参照してください。PDFを確認できない場合は推測せず、その点を明示してください。':''),attachPDF,bounds});if(res?.error)throw Error(res.error);selected=note.id;$('attach-pdf').checked=false;$('selection-panel').hidden=true;document.body.classList.add('compact');syncShelfButton();setNotesOpen(false);await refreshNotes();await renderPage();status('ChatGPTで質問を確認して送信してください。');});
+const route=$('ask-route');
+function syncRoute(){
+ const api=route.value==='api';
+ $('ask').textContent=api?'PDF内で質問する':'ChatGPTで質問する ↗';
+ $('ask-hint').textContent=api?'選択箇所・該当ページの本文・この注釈の会話をOpenAI APIに送ります。':'別窓で左右に表示。送信はChatGPTで行います。';
+ $('api-help').hidden=!api;
+ if(api)$('api-help').textContent='PCで companion/paper_margins.py を起動してください。拡張機能ID：'+chrome.runtime.id;
+}
+if(localStorage.getItem('pm:ask-route')==='api')route.value='api';
+syncRoute();
+route.addEventListener('change',()=>{localStorage.setItem('pm:ask-route',route.value);syncRoute();});
+let sending=false;
+bind('ask',async()=>{
+ if(sending)return;
+ if(!anchor)throw Error('PDFの対象箇所を選んでください。');
+ const question=$('question').value.trim();
+ if(!question){$('question').focus();throw Error('質問を入力してください。');}
+ const api=route.value==='api', attachPDF=$('attach-pdf').checked;
+ const source=doc, documentPDF=pdf, sourceAnchor=anchor, existingId=selected, fresh=newNote();
+ sending=true;$('ask').disabled=true;route.disabled=true;
+ try{
+  if(api&&!await chrome.permissions.request({origins:['http://127.0.0.1/*']}))throw Error('このPCへの接続が許可されていません。ChatGPT経由も選べます。');
+  const note=existingId?(await chrome.storage.local.get(noteKey(existingId)))[noteKey(existingId)]:fresh;
+  if(!note)throw Error('注釈が削除されています。');
+  if(note.anchor.kind==='area'&&!note.selectionImage)note.selectionImage=await selectionImage(sourceAnchor);
+  if(doc!==source||anchor!==sourceAnchor)throw Error('対象箇所が変わりました。もう一度選んでください。');
+  if(api){
+   status('OpenAI APIに質問しています…');
+   const answer=await askInReader({note,question,document:documentPDF,original:attachPDF?source.blob:null,pdfBase64:blobBase64});
+   const turn={id:crypto.randomUUID(),question,answer,createdAt:Date.now(),url:''};
+   await send({type:'ADD_MANUAL_TURN',note,turn,requireExisting:!!existingId});
+   if(doc===source&&anchor===sourceAnchor){
+    selected=note.id;
+    if($('question').value.trim()===question)$('question').value='';
+    $('attach-pdf').checked=false;
+    await refreshNotes();setNotesOpen(true);
+    status('回答をこの箇所に保存しました。同じ欄から追質問できます。');
+   }
+   return;
+  }
+  const width=screen.availWidth,height=screen.availHeight,rw=Math.round(width*.55);
+  const bounds=width>=1100?{left:screen.availLeft||0,top:screen.availTop||0,height,readerWidth:rw,chatWidth:width-rw}:null;
+  const prompt=questionPrompt(note,question)+(attachPDF?'\n\n元のPDF本体も添付します。前後の定義・議論は添付PDFを参照してください。PDFを確認できない場合は推測せず、その点を明示してください。':'');
+  await send({type:'BIND_CHAT',note,prompt,attachPDF,bounds,requireExisting:!!existingId});
+  selected=note.id;$('attach-pdf').checked=false;$('selection-panel').hidden=true;
+  document.body.classList.add('compact');syncShelfButton();setNotesOpen(false);
+  await refreshNotes();await renderPage();status('ChatGPTで質問を確認して送信してください。');
+ }finally{sending=false;$('ask').disabled=false;route.disabled=false;}
+});
 function openManual(){if(!anchor){status('PDFの対象箇所を選んでください。');return;}$('manual-question').value=$('question').value;$('manual-answer').value='';$('manual-dialog').showModal();}
 bind('manual-add',openManual);bind('cancel-manual',()=>$('manual-dialog').close());bind('save-manual',async()=>{const q=$('manual-question').value.trim(),a=$('manual-answer').value.trim();if(!q||!a)throw Error('質問と回答を入力してください。');const key=selected?noteKey(selected):null;const n=key?(await chrome.storage.local.get(key))[key]:newNote();if(!n)throw Error('注釈が見つかりません。');if(n.anchor.kind==='area'&&!n.selectionImage)n.selectionImage=await selectionImage(n.anchor);n.title=n.turns.length?n.title:q.slice(0,90);const updated=mergeTurn(n,{id:crypto.randomUUID(),question:q,answer:a,createdAt:Date.now(),url:''});await send({type:'ADD_MANUAL_TURN',note:n,turn:updated.turns.at(-1)});selected=n.id;$('manual-dialog').close();await refreshNotes();status('注釈を保存しました。');});
 bind('crop-download',async()=>{if(!anchor||anchor.kind!=='area')return;download(await reader.crop(anchor),`page-${anchor.page}-selection.png`,'image/png');});

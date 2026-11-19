@@ -14,6 +14,7 @@ with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.write(file, Path('extension') / file.relative_to(extension))
     archive.write(root / 'README.md', 'README.md')
     archive.write(root / 'LICENSE', 'LICENSE')
+    archive.write(root / 'companion/paper_margins.py', 'companion/paper_margins.py')
     for file in sorted((root / 'docs').glob('*.md')):
         archive.write(file, Path('docs') / file.name)
 with zipfile.ZipFile(output) as archive:
